@@ -581,7 +581,9 @@ const ALIAS={B016:"BuTempAct",B017:"ExhaustTempAct",C001:"CH1MixValueAct",C006:"
 const NAMED=["Active","Stop","Timer"];
 function orig(code){const d=S.data||{};if(d[code]!=null)return d[code];const a=ALIAS[code];if(a&&d[a]!=null)return d[a];return undefined}
 function raw(code){if(code in S.pending)return S.pending[code];const o=S.optim[code];if(o&&o.until>Date.now())return o.v;return orig(code)}
-function temp(code){const v=raw(code);if(v==null||v==="")return null;const n=Number(v);if(isNaN(n)||n>=30000)return null;return n/100}
+function weaOff(){const v=Number(LS.get("tp_weaOff")||0);return isNaN(v)?0:v}
+function tempRaw(code){const v=raw(code);if(v==null||v==="")return null;const n=Number(v);if(isNaN(n)||n>=30000)return null;return n/100}
+function temp(code){const t=tempRaw(code);return t!=null&&code==="WeaTempAct"?+(t+weaOff()).toFixed(2):t}
 function writeKey(code){const d=S.data||{},a=ALIAS[code];if(!a)return code;const v=d[code];if((d[a]!=null&&v==null)||(v!=null&&NAMED.includes(String(v))))return a;return code}
 const devType=()=>String(S.data?.DevType??"");
 const isPCP=()=>devType().startsWith("PCP");
@@ -911,7 +913,7 @@ function renderTiles(){
   const bT=temp("BoilerTempAct"),sT=temp("BoilerTempCmd");
   if(bT!=null){TID="boiler";const d=sT!=null?bT-sT:null;T.push(tile(pcp?"Tepelné čerpadlo":"Kotol",bT,"°C",`cieľ ${fmtT(sT,0)}${d!=null?` · ${d>=0?"+":""}${fmt(d)} K`:""}${temp("CH1ReturnTempAct")!=null?` · spiatočka ${fmt(temp("CH1ReturnTempAct"))}`:""}`,sparkSVG("tkociol","--s2"),running?`<span class="chip hot">ohrieva</span>`:`<span class="chip">${esc((MODES[st.mode]||{}).l||"")}</span>`))}
   const w=temp("DHWTempAct");if(w!=null){TID="dhw";const c=temp("DHWTempCmd"),hs=temp("DHWHist");T.push(tile("Teplá voda (TÚV)",w,"°C",`cieľ ${fmtT(c,0)}${hs!=null&&c!=null?` · dohrev pod ${fmt(c-hs,0)} °C`:""}`,sparkSVG("tcwu","--s1"),st.cwu?`<span class="chip hot">nabíja</span>`:"",1,dhwColor(w)))}
-  const o=temp("WeaTempAct");if(o!=null){TID="wea";const r=dayRange("tpog");T.push(tile("Vonku",o,"°C",r?`dnes min ${fmt(r[0])} (${hhmm(r[2])}) · max ${fmt(r[1])} °C (${hhmm(r[3])})`:"",sparkSVG("tpog","--s1")))}
+  const o=temp("WeaTempAct");if(o!=null){TID="wea";const r=dayRange("tpog");T.push(tile("Vonku"+(weaOff()?` <span class="chip" title="Opravené o ${fmt(weaOff())} °C">opravené</span>`:""),o,"°C",r?`dnes min ${fmt(r[0])} (${hhmm(r[2])}) · max ${fmt(r[1])} °C (${hhmm(r[3])})`:"",sparkSVG("tpog","--s1")))}
   circuits().forEach(c=>{TID="ch"+c.k;if(c.room==null){if(c.mix!=null)T.push(tile(esc(chName(c.k))+" · za miešačom",c.mix,"°C",c.valve!=null?`ventil otvorený na ${Math.round(c.valve)} %`:"",sparkSVG("tco"+(c.k+1),"--s3"),c.pump?`<span class="chip hot">kúri</span>`:""));return}const key=c.k===0?"tpok":"tpok"+(c.k+1);const tgt=c.com!=null?`komfort ${fmt(c.com)} · úspora ${fmt(c.eco)}`:(c.mix!=null?`miešač ${fmtT(c.mix)}`:"");
     T.push(tile("Izba · "+esc(chName(c.k)),c.room,"°C",tgt,sparkSVG(key,"--s2"),c.pump?`<span class="chip hot">kúri</span>`:""))});
   const ex=temp("B017");if(ex!=null&&!pcp){TID="exhaust";T.push(tile("Spaliny",ex,"°C",temp("B016")!=null?`podávač ${fmtT(temp("B016"))}`:"",sparkSVG("tspaliny","--s8"),"",0,exColor(ex)))}
@@ -932,7 +934,7 @@ function prepRows(raw){
   const v=x=>{if(x==null||x==="")return null;const n=Number(x);if(isNaN(n)||n===0||Math.abs(n)>=30000)return null;return+(n/100).toFixed(2)};
   const rows=raw.map(r=>{const s=String(r.datetime||"").replace("T"," ").split(" ")[1]||"00:00:00";const[h,mi,se]=s.split(":").map(Number);const st=String(r.status||"");
     const mode=st.substring(0,3);const mod=(mode==="MOD"||mode==="PRA")?(parseInt(st.substring(3,6),10)||0):0;const fan=st.length>=9?(parseInt(st.substring(6,9),10)||0):0;
-    return{m:h*60+mi+(se||0)/60,mode,mod,fan,flags:st.length>9?st.substring(9):"",v:{fan,mod:(MODES[mode]||{}).g==="run"?mod:0,tkociol:v(r.tkociol),tcwu:v(r.tcwu),tco1:v(r.tco1),tco2:v(r.tco2),tco3:v(r.tco3),tspaliny:v(r.tspaliny),tpog:v(r.tpog),tpok:v(r.tpok)??v(r.tpok1),tpok2:v(r.tpok2),tpok3:v(r.tpok3)}}}).filter(r=>!isNaN(r.m));
+    return{m:h*60+mi+(se||0)/60,mode,mod,fan,flags:st.length>9?st.substring(9):"",v:{fan,mod:(MODES[mode]||{}).g==="run"?mod:0,tkociol:v(r.tkociol),tcwu:v(r.tcwu),tco1:v(r.tco1),tco2:v(r.tco2),tco3:v(r.tco3),tspaliny:v(r.tspaliny),tpog:(x=>x==null?null:+(x+weaOff()).toFixed(2))(v(r.tpog)),tpok:v(r.tpok)??v(r.tpok1),tpok2:v(r.tpok2),tpok3:v(r.tpok3)}}}).filter(r=>!isNaN(r.m));
   rows.sort((a,b)=>a.m-b.m);
   for(let i=0;i<rows.length;i++){const n=rows[i+1];rows[i].dt=n?clamp(n.m-rows[i].m,0,10):(i>0?clamp(rows[i].m-rows[i-1].m,0,10):2)}
   return rows;
@@ -1247,8 +1249,10 @@ function detailDef(id){
       text:`<p>Cirkulačné čerpadlo preháňa teplú vodu potrubím, aby z kohútika tiekla teplá hneď. Spína sa len keď má bojler aspoň ${fmtT(temp("DHWCTempON"),0)}.</p>`+onTime(4),act:[4],groups:["dhwc"]}}
   if(id==="wea"){const o=temp("WeaTempAct"),s1=temp("WeaTempStopCH1"),s2=temp("WeaTempStopCH2");
     return{title:"Vonkajšia teplota",hero:[["Teraz",fmtT(o)],["Dnes min",se.tpog?fmtT(se.tpog.min):"—",se.tpog?"o "+hhmm(se.tpog.minAt):""],["Dnes max",se.tpog?fmtT(se.tpog.max):"—",se.tpog?"o "+hhmm(se.tpog.maxAt):""]],
-      text:`<p>Podľa vonkajšej teploty regulátor posúva teplotu za miešačom (ekviterm)${raw("WeaCorr")!=null?`, korekcia je nastavená na ${raw("WeaCorr")}`:""}.</p>`+
+      text:(weaOff()?`<p class="dstat">Zobrazené hodnoty sú opravené o <b>${weaOff()>0?"+":""}${fmt(weaOff())} °C</b>. Regulátor nameral <b>${fmtT(tempRaw("WeaTempAct"))}</b>.</p>`:"")+
+        (Number(raw("WeaCorr"))===0?`<p>Korekcia počasia (ekviterm) je v regulátore <b>vypnutá</b> (nastavená na 0). Vonkajšia teplota preto teraz neovplyvňuje kúrenie, slúži len na prehľad a na letné vypnutie okruhov.</p>`:`<p>Podľa vonkajšej teploty regulátor posúva teplotu za miešačom (ekviterm)${raw("WeaCorr")!=null?`, korekcia je nastavená na ${raw("WeaCorr")}`:""}.</p>`)+
         (s1!=null?`<p>ÚK1 sa vypne, keď je vonku viac ako <b>${fmt(s1,0)} °C</b>${s2!=null?`, ÚK2 nad <b>${fmt(s2,0)} °C</b>`:""}.</p>`:"")+statLine("tpog"),
+      extra:weaOffHTML(),
       chart:{series:[{k:"tpog",l:"Vonku",c:"--s1"}],marks:se.tpog?[{m:se.tpog.minAt,v:se.tpog.min,l:"min "+fmt(se.tpog.min)+" · "+hhmm(se.tpog.minAt),below:true},{m:se.tpog.maxAt,v:se.tpog.max,l:"max "+fmt(se.tpog.max)+" · "+hhmm(se.tpog.maxAt)}]:null},groups:["wea"]}}
   if(/^ch\d$/.test(id)){const k=+id[2];const c=circuits().find(x=>x.k===k);if(!c)return null;const cmd=temp(k===0?"CH1MixTempCmd":"C"+k+"07");
     const lo=temp("C"+k+"28"),hi=temp("C"+k+"29"),base=temp("C"+k+"27");
@@ -1290,12 +1294,17 @@ function fuelWarnHTML(){const f=fuelState();if(!f)return"";
     <div class="prow"><span class="pl">Upozorniť, keď klesne pod</span><div class="stepper"><button data-act="fuelLim" data-d="-5" ${!f.on||f.lim<=5?"disabled":""} aria-label="Znížiť hranicu">−</button><output>${fmt(f.lim,0)} %</output><button data-act="fuelLim" data-d="5" ${!f.on||f.lim>=60?"disabled":""} aria-label="Zvýšiť hranicu">+</button></div></div>
     ${f.alarmKg!=null?`<p class="note">Samotný kotol pípa, keď odhadovaný zostatok klesne pod <b>${fmt(f.alarmKg,0)} kg</b> (nastavenie „Alarm pri (kg)“ v regulátore). To je iné nastavenie ako toto upozornenie v apke.</p>`:""}
     <p class="note">Upozornenie sa zobrazí hore v apke, keď je apka otvorená. Platí len v tomto telefóne alebo počítači. Ak chcete správu aj keď je apka zavretá, zapnite dole v sekcii Regulátor „Posielať e-mail pri alarme“. Timel potom pošle e-mail, keď regulátor nahlási nízku hladinu paliva.</p></div>`}
+function weaOffHTML(){const o=weaOff();
+  return`<div class="dr-set"><div class="dr-set-h"><h3>Oprava zobrazenej teploty</h3></div>
+    <div class="prow"><span class="pl">Pripočítať k nameranej hodnote</span><div class="stepper"><button data-act="weaOff" data-d="-0.5" ${o<=-10?"disabled":""} aria-label="Znížiť o 0,5 °C">−</button><output>${o>0?"+":""}${fmt(o)} °C</output><button data-act="weaOff" data-d="0.5" ${o>=10?"disabled":""} aria-label="Zvýšiť o 0,5 °C">+</button></div></div>
+    ${o?`<button class="linkbtn" data-act="weaOff" data-d="reset" style="font-size:12.5px;color:var(--ink-3)">Zrušiť opravu</button>`:""}
+    <p class="note">Ak apka ukazuje o 2 °C viac, ako je vonku, nastavte −2,0 °C. Oprava platí pre dlaždicu, schému, grafy a 7-dňový prehľad v tejto apke na tomto zariadení. Regulátor ani pôvodná aplikácia Timel sa nemenia.</p></div>`}
 function renderDetail(){
   const dr=$("#drawer");if(!S.detail||!S.data){dr.hidden=true;$("#scrim").hidden=true;S.dchart=null;return}
   const d=detailDef(S.detail);if(!d){closeDetail();return}
   const G=groupDefs().filter(g=>d.groups.includes(g.id));const sc=dr.scrollTop;
   let h=`<div class="dr-h"><h2 id="dTitle">${esc(d.title)}</h2><button class="iconbtn" data-act="closeDetail" aria-label="Zavrieť">✕</button></div>`;
-  h+=`<div class="dr-hero">${d.hero.map(([k,v,sub])=>`<div><span>${esc(k)}</span><b>${esc(v)}</b>${sub?`<small>${esc(sub)}</small>`:""}</div>`).join("")}</div><div class="dr-text">${d.text||""}</div>`;
+  h+=`<div class="dr-hero">${d.hero.map(([k,v,sub])=>`<div><span>${esc(k)}</span><b>${esc(v)}</b>${sub?`<small>${esc(sub)}</small>`:""}</div>`).join("")}</div><div class="dr-text">${d.text||""}</div>${d.extra||""}`;
   if(d.chart&&S.today&&S.today.length&&d.chart.series.some(s=>S.today.some(r=>r.v[s.k]!=null)))h+=`<div class="chart" id="dChart"><div class="chart-h"><h3>Dnes</h3><div class="legend">${d.chart.series.map(s=>`<span><i style="background:var(${s.c})"></i>${esc(s.l)}</span>`).join("")}${(d.chart.ref||[]).map(r=>`<span><i class="dash"></i>${esc(r.l)} ${fmt(r.v,0)}</span>`).join("")}</div></div><div class="plot"></div><div class="tip" hidden></div></div>`;
   if(d.act&&S.today&&S.today.length){const ds=dayStats(S.today);const list=d.act.filter(i=>i<ds.outN).map(i=>({n:OUT_NAMES[i],i}));if(list.length)h+=`<div class="chart" id="dAct"><div class="chart-h"><h3>Kedy bolo zapnuté (dnes)</h3></div><div class="plot"></div></div>`;d._act=list}
   if(G.length){h+=`<div class="dr-set"><div class="dr-set-h"><h3>Nastavenia</h3><button class="switch" role="switch" aria-checked="${S.unlocked}" data-act="toggleUnlock"><span class="trk"></span><span>Povoliť úpravy</span></button></div>`;
@@ -1370,6 +1379,8 @@ document.addEventListener("click",async e=>{
   if(a==="refresh"){refresh();loadToday();if(S.date!==todayStr())loadDay()}
   else if(a==="login")showLogin();
   else if(a==="closeDetail")closeDetail();
+  else if(a==="weaOff"){const nv=b.dataset.d==="reset"?0:clamp(Math.round((weaOff()+Number(b.dataset.d))*10)/10,-10,10);if(nv)LS.set("tp_weaOff",String(nv));else LS.del("tp_weaOff");
+    S.cache={};S.week=null;renderHero();renderTiles();renderDetail();loadToday();loadDay();loadWeek()}
   else if(a==="fuelDismiss"){const f=fuelState();if(f)LS.set("tp_fuelDismiss",String(Math.round(f.rem)));renderFuelAlert();toast("Upozornenie sa znova ukáže po doplnení zásobníka.")}
   else if(a==="fuelWarn"){LS.set("tp_fuelWarn",LS.get("tp_fuelWarn")==="0"?"1":"0");renderFuelAlert();renderDetail()}
   else if(a==="fuelLim"){const f=fuelState();const v=clamp((f?f.lim:20)+Number(b.dataset.d),5,60);LS.set("tp_fuelLimit",String(v));LS.del("tp_fuelDismiss");renderFuelAlert();renderDetail()}
